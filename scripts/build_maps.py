@@ -13,7 +13,7 @@ import osmnx as ox
 import pyogrio
 
 PLACE = "Dakahlia Governorate, Egypt"
-SOURCE_URL = "https://download.geofabrik.de/africa/egypt-latest-free.gpkg.zip"
+SOURCE_URL = "https://download.geofabrik.de/africa/egypt/egypt-latest-free.gpkg.zip"
 OUT = Path("output")
 GPKG = OUT / "dakahlia_offline.gpkg"
 REPORT = OUT / "quality_report.json"
