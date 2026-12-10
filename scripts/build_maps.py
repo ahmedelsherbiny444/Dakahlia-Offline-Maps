@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -13,6 +14,13 @@ OUT = Path("output")
 GPKG = OUT / "dakahlia_offline.gpkg"
 REPORT = OUT / "quality_report.json"
 CRS = "EPSG:4326"
+
+# Public Overpass instances. If one is busy, try the next one.
+OVERPASS_ENDPOINTS = [
+    "https://overpass-api.de/api",
+    "https://overpass.kumi.systems/api",
+    "https://overpass.nchc.org.tw/api",
+]
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 log = logging.getLogger("dakahlia-maps")
@@ -33,11 +41,39 @@ def normalize(frame: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
     return frame
 
 
+def download_features(polygon, tags: dict, label: str) -> gpd.GeoDataFrame:
+    failures = []
+    for endpoint in OVERPASS_ENDPOINTS:
+        ox.settings.overpass_url = endpoint
+        for attempt in range(1, 4):
+            try:
+                log.info(
+                    "Downloading %s from %s (attempt %d/3)",
+                    label, endpoint, attempt
+                )
+                result = ox.features_from_polygon(polygon, tags=tags)
+                log.info("Downloaded %d %s features", len(result), label)
+                return normalize(result)
+            except Exception as exc:
+                failures.append(f"{endpoint} attempt {attempt}: {exc}")
+                wait = 10 * (2 ** (attempt - 1))
+                log.warning(
+                    "%s failed on %s: %s. Waiting %d seconds before retry.",
+                    label, endpoint, exc, wait
+                )
+                if attempt < 3:
+                    time.sleep(wait)
+    details = "\\n".join(failures[-6:])
+    raise RuntimeError(
+        f"تعذر تنزيل طبقة {label} من جميع خوادم Overpass المتاحة.\\n{details}"
+    )
+
+
 def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     ox.settings.use_cache = True
     ox.settings.log_console = True
-    ox.settings.requests_timeout = 180
+    ox.settings.requests_timeout = 240
 
     log.info("Finding administrative boundary: %s", PLACE)
     boundary = normalize(ox.geocode_to_gdf(PLACE))
@@ -45,10 +81,8 @@ def main() -> None:
         raise RuntimeError("لم يتم العثور على الحد الإداري المطلوب.")
     polygon = boundary.geometry.union_all()
 
-    log.info("Downloading OSM road features")
-    roads = normalize(ox.features_from_polygon(polygon, tags={"highway": True}))
-    log.info("Downloading OSM building footprints")
-    buildings = normalize(ox.features_from_polygon(polygon, tags={"building": True}))
+    roads = download_features(polygon, {"highway": True}, "roads")
+    buildings = download_features(polygon, {"building": True}, "buildings")
 
     if GPKG.exists():
         GPKG.unlink()
