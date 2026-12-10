@@ -1,0 +1,39 @@
+name: Build Dakahlia Offline Maps
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Build map package
+        run: python scripts/build_maps.py
+
+      - name: Upload map package and quality report
+        uses: actions/upload-artifact@v4
+        with:
+          name: dakahlia-offline-maps
+          path: |
+            output/dakahlia_offline.gpkg
+            output/quality_report.json
+          if-no-files-found: error
+          retention-days: 14
